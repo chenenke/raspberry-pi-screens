@@ -3,7 +3,7 @@
  * DRM panel driver for Jadard JD9366 / JD9366TC 10.1" 800x1280 2-Lane MIPI-DSI
  *
  * 一个模块，两支屏（靠 compatible 区分）：
- *   - "wlk,wx101ch021i-40z"       泺乐康 WX101CH021I-40Z（TDDI，触摸 v3）
+ *   - "wlk,wx101ch021i-40z"       泺乐康 WX101CH021I-40Z（TDDI）
  *   - "osptek,ydp1010bt006"       鱼鹰光电 YDP1010BT006-V1
  *   - "jadard,jd9366-800x1280"    兼容鱼鹰原厂 overlay（= osptek 参数）
  *
@@ -21,7 +21,7 @@
  * 基线来自鱼鹰光电开源分享（Github.com/osptek），已做三处安全改造：
  *   1. 不注册固定名字的 DCS 背光：背光只走 drm_panel_of_backlight()，
  *      避免与 overlay 的 gpio-backlight 抢 /sys/class/backlight/<name> 导致
- *      probe 返回 -EEXIST、面板不注册、DSI 不出图（上一块屏踩过的坑）。
+ *      probe 返回 -EEXIST、面板不注册、DSI 不出图（社区驱动里出现过）。
  *   2. 伽马表按屏区分。
  *   3. 保留 0x5D=0x0D / 0x5F=0x01（2 lane）。泺乐康原厂 initcode 里这两条被
  *      注释掉了，但 Pi 的 DSI 就是 2 lane，必须保留。

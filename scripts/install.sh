@@ -293,7 +293,7 @@ if [ $DRY_RUN -eq 0 ]; then
 		printf '%s\n' "$OTHER" | sed 's/^/       /'
 		warn "要临时停用它们（只是加注释，随时能恢复）："
 		printf '       sudo sed -i -E "/^[[:space:]]*dtoverlay=.*(jd9366|wx101|ydp1010|rpidisp)/ s/^/#/" %s\n' "$CFG"
-		warn "注意：如果上一块屏现在还用着，别乱关；两块屏同时接要各走不同的 DSI 口和不同的 I2C 地址。"
+		warn "注意：如果另一块屏现在还用着，别乱关；两块屏同时接要各走不同的 DSI 口和不同的 I2C 地址。"
 	fi
 	if [ -e /proc/device-tree/__symbols__ ]; then
 		if ! strings /proc/device-tree/__symbols__ | grep -qx "$TOUCH_LABEL"; then
@@ -308,7 +308,7 @@ info "安装完成"
 log ""
 log "下一步："
 log "  1) 先别急着远程重启！确认本地能看到机器再执行：sudo reboot"
-log "     （上一块屏就是在远程重启后整机掉线，建议接本地显示器/串口）"
+log "     （远程重启后整机失联是有先例的，建议接本地显示器或串口）"
 log "  2) 起来后运行自检： sudo bash $ROOT/scripts/verify.sh"
 log "  3) 屏幕没亮先看： docs/故障排查.md"
 log "============================================================"

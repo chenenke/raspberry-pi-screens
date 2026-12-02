@@ -1,7 +1,7 @@
 /dts-v1/;
 /plugin/;
 /*
- * 泺乐康 WX101CH021I-40Z（触摸 v3，JD9366TC TDDI）—— Raspberry Pi 5
+ * 泺乐康 WX101CH021I-40Z（JD9366TC TDDI）—— Raspberry Pi 5
  *   显示 : DSI1（板上标 DISPLAY 的 22pin 座）
  *   触摸 : i2c1（40pin 排针 GPIO2/GPIO3，地址 0x68）
  *
