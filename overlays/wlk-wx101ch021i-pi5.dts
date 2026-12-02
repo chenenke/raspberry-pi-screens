@@ -1,0 +1,89 @@
+/dts-v1/;
+/plugin/;
+/*
+ * 泺乐康 WX101CH021I-40Z（触摸 v3，JD9366TC TDDI）—— Raspberry Pi 5
+ *   显示 : DSI1（板上标 DISPLAY 的 22pin 座）
+ *   触摸 : i2c1（40pin 排针 GPIO2/GPIO3，地址 0x68）
+ *
+ * 若转接板把触摸 I2C 引到 DSI 排线上，把 fragment@0 的
+ *   target = <&i2c1>;
+ * 改成
+ *   target = <&i2c_csi_dsi1>;
+ *
+ * 背光 EN 默认 GPIO18，可在 config.txt 里用 bl_gpio=NN 改。
+ */
+
+/ {
+	compatible = "raspberrypi,5-model-b", "brcm,bcm2712";
+
+	/* ---------- 触摸 ---------- */
+	fragment@0 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+			clock-frequency = <100000>;
+
+			wlk_touch: touchscreen@68 {
+				compatible = "jadard,jd9366-touch";
+				reg = <0x68>;
+				status = "okay";
+
+				touchscreen-size-x = <800>;
+				touchscreen-size-y = <1280>;
+				jadard,read-mode = "backdoor";
+
+				/* reset-gpios = <&gpio 27 GPIO_ACTIVE_LOW>; */
+			};
+		};
+	};
+
+	/* ---------- 显示 ---------- */
+	fragment@1 {
+		target = <&dsi1>;
+		__overlay__ {
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port {
+				dsi_out: endpoint {
+					remote-endpoint = <&panel_in>;
+				};
+			};
+
+			panel@0 {
+				compatible = "wlk,wx101ch021i-40z";
+				reg = <0>;
+				status = "okay";
+				backlight = <&wlk_bl>;
+
+				/* reset-gpios = <&gpio 17 GPIO_ACTIVE_LOW>; */
+
+				port {
+					panel_in: endpoint {
+						remote-endpoint = <&dsi_out>;
+					};
+				};
+			};
+		};
+	};
+
+	/* ---------- 背光使能 ---------- */
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			wlk_bl: backlight {
+				compatible = "gpio-backlight";
+				gpios = <&gpio 18 0>;
+				default-on;
+				status = "okay";
+			};
+		};
+	};
+
+	__overrides__ {
+		bl_gpio = <&wlk_bl>, "gpios:4";
+	};
+};

@@ -1,0 +1,89 @@
+/dts-v1/;
+/plugin/;
+/*
+ * 鱼鹰光电 YDP1010BT006-V1（JD9366，800x1280，带触摸）—— Raspberry Pi 5
+ *   显示 : DSI1（板上标 DISPLAY 的 22pin 座）
+ *   触摸 : DSI 排线上的 I2C（Pi 5 = i2c_csi_dsi1），地址 0x68
+ *
+ * 若触摸飞线到 40pin 排针（GPIO2/3），把 fragment@0 的
+ *   target = <&i2c_csi_dsi1>;
+ * 改成
+ *   target = <&i2c1>;
+ *
+ * 背光 EN 默认 GPIO18，可在 config.txt 里用 bl_gpio=NN 改。
+ */
+
+/ {
+	compatible = "raspberrypi,5-model-b", "brcm,bcm2712";
+
+	/* ---------- 触摸 ---------- */
+	fragment@0 {
+		target = <&i2c_csi_dsi1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+			clock-frequency = <100000>;
+
+			osptek_touch: touchscreen@68 {
+				compatible = "jadard,jd9366-touch";
+				reg = <0x68>;
+				status = "okay";
+
+				touchscreen-size-x = <800>;
+				touchscreen-size-y = <1280>;
+				jadard,read-mode = "direct";
+
+				/* reset-gpios = <&gpio 27 GPIO_ACTIVE_LOW>; */
+			};
+		};
+	};
+
+	/* ---------- 显示 ---------- */
+	fragment@1 {
+		target = <&dsi1>;
+		__overlay__ {
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port {
+				dsi_out: endpoint {
+					remote-endpoint = <&panel_in>;
+				};
+			};
+
+			panel@0 {
+				compatible = "osptek,ydp1010bt006";
+				reg = <0>;
+				status = "okay";
+				backlight = <&osptek_bl>;
+
+				/* reset-gpios = <&gpio 17 GPIO_ACTIVE_LOW>; */
+
+				port {
+					panel_in: endpoint {
+						remote-endpoint = <&dsi_out>;
+					};
+				};
+			};
+		};
+	};
+
+	/* ---------- 背光使能 ---------- */
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			osptek_bl: backlight {
+				compatible = "gpio-backlight";
+				gpios = <&gpio 18 0>;
+				default-on;
+				status = "okay";
+			};
+		};
+	};
+
+	__overrides__ {
+		bl_gpio = <&osptek_bl>, "gpios:4";
+	};
+};

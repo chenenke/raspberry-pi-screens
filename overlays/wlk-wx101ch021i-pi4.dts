@@ -1,0 +1,98 @@
+/dts-v1/;
+/plugin/;
+/*
+ * 泺乐康 WX101CH021I-40Z（触摸 v3，JD9366TC TDDI）—— Raspberry Pi 4
+ *   显示 : DSI1（板上的 DISPLAY 座）
+ *   触摸 : i2c1（40pin 排针 GPIO2=SCL / GPIO3=SDA，地址 0x68）
+ *
+ * 若你的转接板是把触摸 I2C 引到 DSI 排线上的，把下面 fragment@0 的
+ *   target = <&i2c1>;
+ * 改成
+ *   target = <&i2c_csi_dsi>;
+ * （先运行 scripts/check-dt-labels.sh 确认这台机器的设备树里确实有这个标签）
+ *
+ * 背光：默认用 GPIO18 做 EN（gpio-backlight，default-on）。
+ *   接的不是 18 号脚时，不要改这里，在 config.txt 里加参数即可：
+ *   dtoverlay=wlk-wx101ch021i-pi4,bl_gpio=23
+ */
+
+/ {
+	compatible = "raspberrypi,4-model-b", "brcm,bcm2711";
+
+	/* ---------- 触摸 ---------- */
+	fragment@0 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+			clock-frequency = <100000>;
+
+			wlk_touch: touchscreen@68 {
+				compatible = "jadard,jd9366-touch";
+				reg = <0x68>;
+				status = "okay";
+
+				touchscreen-size-x = <800>;
+				touchscreen-size-y = <1280>;
+
+				/* 泺乐康 TDDI 用 backdoor 读法，避免纯地址访问把
+				 * I2C 总线拉死；若你的屏能 direct 直读，改成 "direct"。
+				 */
+				jadard,read-mode = "backdoor";
+
+				/* 触摸 RST 有接到 GPIO 时打开（泺乐康 40P 第 37 脚） */
+				/* reset-gpios = <&gpio 27 GPIO_ACTIVE_LOW>; */
+			};
+		};
+	};
+
+	/* ---------- 显示 ---------- */
+	fragment@1 {
+		target = <&dsi1>;
+		__overlay__ {
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port {
+				dsi_out: endpoint {
+					remote-endpoint = <&panel_in>;
+				};
+			};
+
+			panel@0 {
+				compatible = "wlk,wx101ch021i-40z";
+				reg = <0>;
+				status = "okay";
+				backlight = <&wlk_bl>;
+
+				/* 屏的 RESET 接到 GPIO 时打开 */
+				/* reset-gpios = <&gpio 17 GPIO_ACTIVE_LOW>; */
+
+				port {
+					panel_in: endpoint {
+						remote-endpoint = <&dsi_out>;
+					};
+				};
+			};
+		};
+	};
+
+	/* ---------- 背光使能（24V 升压板的 EN 脚） ---------- */
+	fragment@2 {
+		target-path = "/";
+		__overlay__ {
+			wlk_bl: backlight {
+				compatible = "gpio-backlight";
+				gpios = <&gpio 18 0>;
+				default-on;
+				status = "okay";
+			};
+		};
+	};
+
+	__overrides__ {
+		bl_gpio = <&wlk_bl>, "gpios:4";
+	};
+};
