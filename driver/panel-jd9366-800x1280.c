@@ -66,6 +66,7 @@ struct jadard {
 	const struct jadard_panel_desc *desc;
 	enum drm_panel_orientation orientation;
 	struct gpio_desc *reset;
+	struct drm_display_mode mode;
 };
 
 static inline struct jadard *panel_to_jadard(struct drm_panel *panel)
@@ -77,6 +78,32 @@ static int gamma_variant = -1;
 module_param(gamma_variant, int, 0644);
 MODULE_PARM_DESC(gamma_variant,
 		 "Gamma table: -1=auto(follow compatible), 0=osptek, 1=luolekang");
+
+/*
+ * DSI 视频包格式（面板不亮时优先试这个）：
+ *   0 = burst（ESP-IDF / 部分屏用）
+ *   1 = non-burst, sync pulse（多数 JD936x 默认）
+ *   2 = non-burst, sync event
+ */
+static int video_mode = 1;
+module_param(video_mode, int, 0644);
+MODULE_PARM_DESC(video_mode, "DSI video mode: 0=burst, 1=sync-pulse, 2=sync-event");
+
+/* 时序常量：H = 800+40+8+28 = 876，V = 1280+140+8+20 = 1448 */
+#define JD9366_HTOTAL	(800 + 40 + 8 + 28)
+#define JD9366_VTOTAL	(1280 + 140 + 8 + 20)
+
+static int refresh_hz = 60;
+module_param(refresh_hz, int, 0644);
+MODULE_PARM_DESC(refresh_hz, "Panel refresh rate in Hz (default 60; lower relaxes DSI lane rate)");
+
+/*
+ * 像素格式：面板 COLMOD 若不匹配，画面会全黑或错乱。
+ *   0 = RGB888 (24bit, 默认)   1 = RGB666 (18bit)   2 = RGB565 (16bit)
+ */
+static int pixel_format = 0;
+module_param(pixel_format, int, 0644);
+MODULE_PARM_DESC(pixel_format, "DSI pixel format: 0=RGB888, 1=RGB666, 2=RGB565");
 
 #if JD9366_MULTI_API
 #define SEQ(ctx, ...)		mipi_dsi_dcs_write_seq_multi(ctx, __VA_ARGS__)
@@ -274,7 +301,36 @@ static int jadard_prepare(struct drm_panel *panel)
 		msleep(120);
 	}
 
+	/*
+	 * 诊断：读 DCS 0x04（显示 ID）。能读到合理值说明 DSI 数据线物理连通；
+	 * 读失败/全 0 说明面板在 DSI 线上没有应答（排线、供电、lane 接线问题）。
+	 */
+	{
+		u8 id[3] = {};
+		int r = mipi_dsi_dcs_read(jadard->dsi, 0x04, id, sizeof(id));
+
+		dev_info(jadard->panel.dev,
+			 "diag: DCS read 0x04 ret=%d id=%*ph\n", r, (int)sizeof(id), id);
+	}
+
+	/*
+	 * 无 reset-gpios 时走软件复位（对齐 ESP-IDF 参考）：
+	 * SWRESET(0x01) -> 120ms，再发厂商初始化序列。
+	 */
+	if (!jadard->reset) {
+#if JD9366_MULTI_API
+		struct mipi_dsi_multi_context ctx = { .dsi = jadard->dsi };
+
+		mipi_dsi_dcs_soft_reset_multi(&ctx);
+		mipi_dsi_msleep(&ctx, 120);
+#else
+		mipi_dsi_dcs_soft_reset(jadard->dsi);
+		msleep(120);
+#endif
+	}
+
 	ret = jadard->desc->init(jadard);
+	dev_info(jadard->panel.dev, "diag: init sequence ret=%d\n", ret);
 	if (ret)
 		return ret;
 
@@ -335,7 +391,14 @@ static int jadard_get_modes(struct drm_panel *panel,
 	struct jadard *jadard = panel_to_jadard(panel);
 	struct drm_display_mode *mode;
 
-	mode = drm_mode_duplicate(connector->dev, &jadard->desc->mode);
+	jadard->mode = jadard->desc->mode;
+	if (refresh_hz > 0 && refresh_hz != 60) {
+		jadard->mode.clock = JD9366_HTOTAL * JD9366_VTOTAL * refresh_hz / 1000;
+		pr_info("jd9366: refresh override %d Hz, clock %d kHz\n",
+			refresh_hz, jadard->mode.clock);
+	}
+
+	mode = drm_mode_duplicate(connector->dev, &jadard->mode);
 	if (!mode)
 		return -ENOMEM;
 
@@ -368,7 +431,9 @@ static const struct drm_panel_funcs jadard_funcs = {
  *   H = 800 + HFP40 + HS8 + HBP28 = 876
  *   V = 1280 + VFP140 + VS8 + VBP20 = 1448
  * 76MHz → 约 59.6Hz（P4 侧曾用 78MHz，属可接受微差）。
+ * refresh_hz 模块参数已在上方定义，可下调以放宽 DSI lane 速率。
  */
+
 #define JD9366_MODE_DEF \
 	.clock = 76000, \
 	.hdisplay = 800, \
@@ -418,8 +483,17 @@ static int jadard_dsi_probe(struct mipi_dsi_device *dsi)
 	if (!jadard)
 		return -ENOMEM;
 
-	dsi->mode_flags = desc->flags;
+	dsi->mode_flags = desc->flags &
+		~(MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_VIDEO_SYNC_PULSE);
+	if (video_mode == 0)
+		dsi->mode_flags |= MIPI_DSI_MODE_VIDEO_BURST;
+	else if (video_mode == 1)
+		dsi->mode_flags |= MIPI_DSI_MODE_VIDEO_SYNC_PULSE;
 	dsi->format = desc->format;
+	if (pixel_format == 1)
+		dsi->format = MIPI_DSI_FMT_RGB666;
+	else if (pixel_format == 2)
+		dsi->format = MIPI_DSI_FMT_RGB565;
 	dsi->lanes = desc->lanes;
 
 	jadard->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
@@ -453,10 +527,11 @@ static int jadard_dsi_probe(struct mipi_dsi_device *dsi)
 		return ret;
 	}
 
-	dev_info(dev, "panel %s attached: 800x1280, %u lanes, gamma=%s, api=%s\n",
+	dev_info(dev, "panel %s attached: 800x1280, %u lanes, gamma=%s, video_mode=%d, api=%s\n",
 		 desc->name, desc->lanes,
 		 (gamma_variant < 0 ? (desc->gamma == GAMMA_WLK ? "wlk" : "osptek")
 				    : (gamma_variant ? "wlk" : "osptek")),
+		 video_mode,
 		 JD9366_MULTI_API ? "multi" : "legacy");
 
 	return 0;
