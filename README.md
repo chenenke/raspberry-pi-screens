@@ -80,6 +80,14 @@ An adapter board must supply:
 Never wire the panel rails to the Pi's 5 V / 3.3 V pins. Measure all rails with a multimeter
 before connecting the panel.
 
+### Pinout is not interchangeable between same-pin-count FPC panels
+
+Two 40-pin panels can carry **different DSI pin assignments and even swapped CLK P/N polarity**
+(WX101CH021I vs WX101BH020I: all data pairs shifted by one pin, clock pair polarity inverted).
+On a wrong adapter board you still get: backlight on, touch working, DCS reads OK — but high-speed
+video never locks and the panel stays black. See `docs/脚位定义与排线兼容性.md` for the pin table,
+the failure signature and the reasoning chain.
+
 ## Kernel / OS tested against
 
 | Target | Kernel | State |
@@ -156,6 +164,13 @@ sudo bash scripts/verify.sh
 
 Pi 的 DSI 座只有 MIPI 信号和少量 I²C。转接板必须提供 AVDD +5.5V、AVEE −5.5V、VDD1.8 1.8V、
 背光 24V/80mA。**上电前用万用表把这四路量一遍**，再把屏接上去。
+
+## 同为 40P，脚位并不能互换
+
+WX101CH021I 与 WX101BH020I 同为 40P FPC，但 DSI 信号脚位整体错位一位、时钟对 P/N 极性相反。
+接在按另一块屏布线的转接板上，会得到"背光亮、触摸通、DCS 读 ID 正常、永远黑屏"的死局——
+低速命令能通，高速视频锁不住。完整脚位对照表、故障特征与排查过程见
+**`docs/脚位定义与排线兼容性.md`**，换屏前务必先核对。
 
 ## 三个设计取舍（都是踩过坑换来的）
 
