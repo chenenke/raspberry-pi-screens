@@ -32,7 +32,12 @@ H = 800+40+8+28 = 876, V = 1280+140+8+20 = 1448 (≈59.6 Hz), active area ≈135
   with a `gpio-backlight` node (`-EEXIST` → silent black screen).
 - **Touch with two access modes.** `direct` (write 4-byte register address, then read) and
   `backdoor` (send `F2 AA 55 0F F0 68` first, then `F3`+address+len-1). Some TDDI panels hang the
-  I²C bus on plain address probing — pick the mode that your panel tolerates.
+  I²C bus on plain address probing — pick the mode that your panel tolerates. The address write and
+  data read go out as one `i2c_transfer` pair with a repeated start; splitting them into separate
+  send/recv makes this TDDI return all-zero bytes.
+- **Aux I²C brought up for you.** On Pi 4 the DSI-cable touch bus sits behind `i2c0mux`; the overlay
+  enables the parent `i2c0if` controller and the mux, and loads `i2c-bcm2835` / `i2c-mux-pinctrl`, so
+  the mux child adapter actually appears.
 - **Install script that survives real systems.** Detects Pi 4 vs Pi 5, detects Ubuntu's A/B boot
   layout (`/boot/firmware/current/overlays`), maintains a single marked block in `config.txt`,
   backs it up, and is idempotent.
@@ -124,7 +129,7 @@ docs/         安装指南.md / 两款屏对照.md / 故障排查.md
 树莓派 4 / 5 上驱动 **10.1 寸 800×1280、2 lane MIPI-DSI、JD9366 系列（JD9366 / JD9366TC TDDI）**
 屏的内核模块 + overlay + 一键安装脚本。一个模块同时支持两块屏，靠设备树 `compatible` 分流：
 
-- `wlk,wx101ch021i-40z` —— WX101CH021I-40Z（40P FPC，触摸走独立 TP-SCL/TP-SDA）
+- `wlk,wx101ch021i-40z` —— WX101CH021I-40Z（40P FPC，触摸 I²C 走线以实测转接板为准，可走 40pin 排针或 DSI 排线）
 - `osptek,ydp1010bt006` —— YDP1010BT006-V1（45P FPC，触摸与显示同排线）
 - `jadard,jd9366-800x1280` —— 兼容鱼鹰原厂 overlay，等同于 osptek 参数
 

@@ -19,6 +19,25 @@
 / {
 	compatible = "raspberrypi,4-model-b", "brcm,bcm2711";
 
+	/*
+	 * 走 DSI 座 aux I2C（--touch-bus dsi）时，父控制器 i2c0if 与 i2c0mux
+	 * 默认 disabled，必须显式置 okay 子适配器才会生成；gpio 总线下这两段空挂
+	 * 不影响。
+	 */
+	fragment@20 {
+		target = <&i2c0if>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@21 {
+		target = <&i2c0mux>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
 	/* ---------- 触摸 ---------- */
 	fragment@0 {
 		target = <&i2c1>;

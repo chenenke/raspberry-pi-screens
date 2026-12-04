@@ -173,6 +173,11 @@ else
 		echo "# JD9366 10.1\" 800x1280 MIPI-DSI 面板（install.sh 生成）"
 		echo "panel-jd9366-800x1280"
 		[ $WITH_TOUCH -eq 1 ] && echo "jd9366_touch"
+		# DSI 座 aux I2C：父控制器 + pinctrl mux 驱动，开机即加载
+		if [ $WITH_TOUCH -eq 1 ] && [ "$TOUCH_BUS" = "dsi" ]; then
+			echo "i2c-bcm2835"
+			echo "i2c-mux-pinctrl"
+		fi
 	} > "$CONF"
 	info "已写 $CONF"
 fi

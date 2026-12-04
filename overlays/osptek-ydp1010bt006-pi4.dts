@@ -16,6 +16,25 @@
 / {
 	compatible = "raspberrypi,4-model-b", "brcm,bcm2711";
 
+	/*
+	 * Pi4 上 aux I2C 父控制器 i2c0if 与 i2c0mux 默认 status=disabled，
+	 * 只往 i2c_csi_dsi 挂子节点不会生成适配器。必须像官方摄像头 overlay
+	 * 那样把两者显式置 okay，DSI 座上的触摸 I2C 才会 probe。
+	 */
+	fragment@20 {
+		target = <&i2c0if>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@21 {
+		target = <&i2c0mux>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
 	/* ---------- 触摸 ---------- */
 	fragment@0 {
 		target = <&i2c_csi_dsi>;

@@ -101,40 +101,56 @@ static int jd9366_backdoor_enter(struct i2c_client *client)
 }
 
 /*
- * 读寄存器。direct：写 4 字节大端地址后直接 read（鱼鹰屏可用）。
- * backdoor：先 F2.. 潜入，再 F3 + 地址 + (len-1)。
+ * 读寄存器。注意：地址写和数据读必须在一次 i2c_transfer 里用两条 message
+ * 完成（中间是 repeated start，不停总线）。JD9366 TDDI 在 STOP 之后再来读会
+ * 返回全 0；分两次 master_send/recv 实测读回 00 00，合并传输才是 32 90。
+ *
+ * direct  : 写 4 字节大端地址，随即读（鱼鹰屏可用）。
+ * backdoor: 先独立发 F2.. 潜入命令，再 F3 + 地址 + (len-1) 与读合并传输。
  */
 static int jd9366_read_reg(struct jd9366_touch_data *data, u32 reg,
 			   u8 *buf, int len)
 {
 	struct i2c_client *client = data->client;
-	int ret;
+	u8 wr[6];
+	int wlen, ret;
+	struct i2c_msg msgs[2];
 
 	if (data->read_mode == READ_MODE_BACKDOOR) {
-		u8 rd[6] = { 0xF3, (reg >> 24) & 0xFF, (reg >> 16) & 0xFF,
-			     (reg >> 8) & 0xFF, reg & 0xFF, (u8)(len - 1) };
-
 		ret = jd9366_backdoor_enter(client);
 		if (ret)
 			return ret;
 
-		ret = jd9366_write(client, rd, sizeof(rd));
-		if (ret)
-			return ret;
+		wr[0] = 0xF3;
+		wr[1] = (reg >> 24) & 0xFF;
+		wr[2] = (reg >> 16) & 0xFF;
+		wr[3] = (reg >> 8) & 0xFF;
+		wr[4] = reg & 0xFF;
+		wr[5] = (u8)(len - 1);
+		wlen = 6;
 	} else {
-		u8 addr[4] = { (reg >> 24) & 0xFF, (reg >> 16) & 0xFF,
-			       (reg >> 8) & 0xFF, reg & 0xFF };
-
-		ret = jd9366_write(client, addr, sizeof(addr));
-		if (ret)
-			return ret;
+		wr[0] = (reg >> 24) & 0xFF;
+		wr[1] = (reg >> 16) & 0xFF;
+		wr[2] = (reg >> 8) & 0xFF;
+		wr[3] = reg & 0xFF;
+		wlen = 4;
 	}
 
-	ret = i2c_master_recv(client, (char *)buf, len);
-	if (ret != len) {
+	msgs[0].addr = client->addr;
+	msgs[0].flags = 0;
+	msgs[0].len = wlen;
+	msgs[0].buf = wr;
+
+	msgs[1].addr = client->addr;
+	msgs[1].flags = I2C_M_RD;
+	msgs[1].len = len;
+	msgs[1].buf = buf;
+
+	ret = i2c_transfer(client->adapter, msgs, 2);
+	if (ret < 0) {
 		dev_err_ratelimited(&client->dev,
-				    "i2c read failed: %d (want %d)\n", ret, len);
-		return ret < 0 ? ret : -EIO;
+				    "i2c transfer failed: %d\n", ret);
+		return ret;
 	}
 
 	return 0;
@@ -348,23 +364,35 @@ static int jd9366_touch_probe(struct i2c_client *client)
 
 	jd9366_touch_hw_reset(data);
 
-	ret = jd9366_touch_read_chip_id(data, &chip_id);
-	if (ret) {
-		if (data->read_mode == READ_MODE_BACKDOOR || data->skip_id_check) {
-			dev_warn(&client->dev,
-				 "chip id read failed (%d), continue anyway (backdoor/skip-id)\n", ret);
-		} else {
-			dev_err(&client->dev,
-				"chip id read failed (%d): check wiring / use jadard,read-mode=\"backdoor\"\n", ret);
-			return ret;
+	{
+		int try;
+
+		/* 上电早期 TDDI 可能还没就绪，ID 读不到就退避重试几次 */
+		for (try = 0; try < 6; try++) {
+			ret = jd9366_touch_read_chip_id(data, &chip_id);
+			if (!ret && chip_id == CHIP_ID)
+				break;
+			if (ret)
+				dev_warn(&client->dev, "chip id read failed (%d, try %d)\n",
+					 ret, try + 1);
+			else
+				dev_warn(&client->dev, "chip id = 0x%04X (expect 0x%04X, try %d)\n",
+					 chip_id, CHIP_ID, try + 1);
+			msleep(100);
 		}
-	} else {
-		dev_info(&client->dev, "chip id = 0x%04X%s\n", chip_id,
-			 chip_id == CHIP_ID ? "" : " (unexpected)");
-		if (chip_id != CHIP_ID && !data->skip_id_check) {
-			dev_err(&client->dev, "invalid chip id 0x%04X, expect 0x%04X\n",
-				chip_id, CHIP_ID);
-			return -ENODEV;
+
+		if (chip_id != CHIP_ID) {
+			if (data->read_mode == READ_MODE_BACKDOOR || data->skip_id_check) {
+				dev_warn(&client->dev,
+					 "chip id 0x%04X != 0x%04X, continue anyway (backdoor/skip-id)\n",
+					 chip_id, CHIP_ID);
+			} else {
+				dev_err(&client->dev, "invalid chip id 0x%04X, expect 0x%04X\n",
+					chip_id, CHIP_ID);
+				return -ENODEV;
+			}
+		} else {
+			dev_info(&client->dev, "chip id = 0x%04X\n", chip_id);
 		}
 	}
 
