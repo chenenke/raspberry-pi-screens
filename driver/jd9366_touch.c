@@ -38,7 +38,7 @@
 #define CHIP_ID				0x9032
 #define POLL_INTERVAL_MS		15
 #define MAX_TOUCH_POINTS		10
-#define POINT_REPORT_LEN		80
+#define POINT_REPORT_LEN		60
 
 /* 报点寄存器 0x20021120；芯片 ID 寄存器 0x40008076 */
 #define REG_TOUCH_STATUS		0x20021120
@@ -96,8 +96,60 @@ static int jd9366_backdoor_enter(struct i2c_client *client)
 {
 	/* 原厂《TDDI touch 触摸部分说明》：Back mode step1 */
 	static const u8 cmd[] = { 0xF2, 0xAA, 0x55, 0x0F, 0xF0, 0x68 };
+	int ret;
 
-	return jd9366_write(client, cmd, sizeof(cmd));
+	ret = jd9366_write(client, cmd, sizeof(cmd));
+	if (ret)
+		return ret;
+
+	/* 进 backdoor 需要一点建立时间，紧接着发 F3 读会拿到空闲/脏帧 */
+	msleep(2);
+	return 0;
+}
+
+/* backdoor 写单字节寄存器：潜入后发 F2 + 4 字节大端地址 + 值 */
+static int jd9366_backdoor_write_reg(struct jd9366_touch_data *data,
+				    u32 reg, u8 val)
+{
+	u8 w[6];
+	int ret;
+
+	ret = jd9366_backdoor_enter(data->client);
+	if (ret)
+		return ret;
+
+	w[0] = 0xF2;
+	w[1] = (reg >> 24) & 0xFF;
+	w[2] = (reg >> 16) & 0xFF;
+	w[3] = (reg >> 8) & 0xFF;
+	w[4] = reg & 0xFF;
+	w[5] = val;
+
+	return jd9366_write(data->client, w, sizeof(w));
+}
+
+/*
+ * 原厂 TDDI 上电软复位（《TDDI touch 触摸部分说明》）：
+ *   0x40008004 = 0xA5  System Soft Reset
+ *   0x40008081 = 0x00  刷新 TP 固件参数（Por Init）
+ * 两条必须一起发，之后等待固件就绪。实测不做这一步，ID 能读到，
+ * 但进入报点轮询后总线会被卡住（-110）。
+ */
+static int jd9366_touch_soft_reset(struct jd9366_touch_data *data)
+{
+	int ret;
+
+	ret = jd9366_backdoor_write_reg(data, 0x40008004, 0xA5);
+	if (ret)
+		return ret;
+	msleep(5);
+
+	ret = jd9366_backdoor_write_reg(data, 0x40008081, 0x00);
+	if (ret)
+		return ret;
+	msleep(100);
+
+	return 0;
 }
 
 /*
@@ -395,6 +447,11 @@ static int jd9366_touch_probe(struct i2c_client *client)
 			dev_info(&client->dev, "chip id = 0x%04X\n", chip_id);
 		}
 	}
+
+	/* 上电软复位，把 TDDI 触摸扫描/报点状态初始化好，避免轮询后总线卡死 */
+	ret = jd9366_touch_soft_reset(data);
+	if (ret)
+		dev_warn(&client->dev, "touch soft reset failed: %d\n", ret);
 
 	data->input_dev = devm_input_allocate_device(&client->dev);
 	if (!data->input_dev)
