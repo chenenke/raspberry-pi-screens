@@ -296,7 +296,7 @@ if [ $DRY_RUN -eq 0 ]; then
 		warn "注意：如果另一块屏现在还用着，别乱关；两块屏同时接要各走不同的 DSI 口和不同的 I2C 地址。"
 	fi
 	if [ -e /proc/device-tree/__symbols__ ]; then
-		if ! strings /proc/device-tree/__symbols__ | grep -qx "$TOUCH_LABEL"; then
+		if ! ls /proc/device-tree/__symbols__ | grep -qx "$TOUCH_LABEL"; then
 			[ $WITH_TOUCH -eq 1 ] && warn "设备树里没有标签 $TOUCH_LABEL，触摸 overlay 可能在启动时加载失败；运行 scripts/check-dt-labels.sh 看看有哪些标签"
 		fi
 	fi

@@ -23,21 +23,21 @@ tr -d '\0' < /proc/device-tree/model 2>/dev/null; echo
 
 echo
 echo "== I2C 相关标签 =="
-strings "$SYM" | grep -i '^i2c' | sort | sed 's/^/  /'
+ls "$SYM" | grep -i '^i2c' | sort | sed 's/^/  /'
 
 echo
 echo "== DSI 相关标签 =="
-strings "$SYM" | grep -iE '^dsi' | sort | sed 's/^/  /'
+ls "$SYM" | grep -iE '^dsi' | sort | sed 's/^/  /'
 
 echo
 echo "== GPIO 控制器标签 =="
-strings "$SYM" | grep -iE '^gpio' | sort | sed 's/^/  /'
+ls "$SYM" | grep -iE '^gpio' | sort | sed 's/^/  /'
 
 echo
 echo "== 建议 =="
-if strings "$SYM" | grep -qx 'i2c_csi_dsi1'; then
+if ls "$SYM" | grep -qx 'i2c_csi_dsi1'; then
 	echo "  这台是 Pi 5：DSI1 排线上的 I2C 用 &i2c_csi_dsi1，40pin 排针用 &i2c1"
-elif strings "$SYM" | grep -qx 'i2c_csi_dsi'; then
+elif ls "$SYM" | grep -qx 'i2c_csi_dsi'; then
 	echo "  这台是 Pi 4：DSI1 排线上的 I2C 用 &i2c_csi_dsi，40pin 排针用 &i2c1"
 else
 	echo "  没找到 i2c_csi_dsi* 标签：触摸请走 40pin 排针的 &i2c1"
